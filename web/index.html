@@ -120,6 +120,7 @@
 const GENESIS = "0".repeat(64);
 // Checkpoints come from GitHub, a different source than the log itself: that's the point.
 const ANCHORS_URL = "https://raw.githubusercontent.com/aldiyar3151-gif/agent-black-box/main/anchors/anchors.jsonl";
+const ANCHORS_API = "https://api.github.com/repos/aldiyar3151-gif/agent-black-box/contents/anchors/anchors.jsonl?ref=main";
 const ANCHORS_PAGE = "https://github.com/aldiyar3151-gif/agent-black-box/commits/main/anchors/anchors.jsonl";
 let original = [];   // raw lines as loaded
 let lines = [];      // current (possibly tampered) lines
@@ -314,7 +315,10 @@ document.addEventListener("drop", async e => { e.preventDefault(); document.body
 
 document.getElementById("forge").addEventListener("click", () => forgeLog());
 
-const anchorsReady = fetch(ANCHORS_URL, { cache: "no-store" }).then(r => r.ok ? r.text() : Promise.reject(r.status))
+// The GitHub API is never cached (60 requests/hour per IP); raw.githubusercontent.com can lag ~5 minutes.
+const fetchText = (url, opts) => fetch(url, opts).then(r => r.ok ? r.text() : Promise.reject(r.status));
+const anchorsReady = fetchText(ANCHORS_API, { cache: "no-store", headers: { Accept: "application/vnd.github.raw+json" } })
+  .catch(() => fetchText(ANCHORS_URL, { cache: "no-store" }))
   .then(t => { allAnchors = t.split(/\r?\n/).filter(l => l.trim()).map(l => JSON.parse(l)); })
   .catch(() => { allAnchors = null; });
 
