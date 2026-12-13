@@ -93,6 +93,51 @@ class ChainTests(unittest.TestCase):
         self.assertFalse(chain.verify_lines(lines)[0])
 
 
+class AnchorTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.log = os.path.join(self.dir, "blackbox.jsonl")
+        for i in range(6):
+            chain.append(self.log, {"tool": "Bash", "decision": "deny" if i == 3 else "pass", "summary": "step %d" % i})
+        self.lines = open(self.log, encoding="utf-8").read().splitlines()
+        ok, n, head, _ = chain.verify_lines(self.lines)
+        self.anchors = [{"log": "blackbox.jsonl", "count": n, "head": head, "ts": "t"}]
+
+    def rebuild(self, records):
+        """What an attacker does: write a brand-new, internally valid chain."""
+        path = os.path.join(self.dir, "forged.jsonl")
+        for r in records:
+            chain.append(path, {k: v for k, v in r.items() if k not in ("seq", "prev_hash", "hash")})
+        return open(path, encoding="utf-8").read().splitlines()
+
+    def test_genuine_log_matches(self):
+        self.assertEqual(chain.check_anchors(self.lines, self.anchors)[:2], (True, 1))
+
+    def test_growth_after_anchor_is_fine(self):
+        chain.append(self.log, {"tool": "Read", "summary": "later"})
+        lines = open(self.log, encoding="utf-8").read().splitlines()
+        self.assertTrue(chain.check_anchors(lines, self.anchors)[0])
+
+    def test_rebuilt_log_without_denials_is_caught(self):
+        recs = [json.loads(l) for l in self.lines if json.loads(l)["decision"] != "deny"]
+        forged = self.rebuild(recs)
+        self.assertTrue(chain.verify_lines(forged)[0])          # the chain alone is fooled
+        self.assertFalse(chain.check_anchors(forged, self.anchors)[0])  # the checkpoint is not
+
+    def test_rebuilt_log_same_length_is_caught(self):
+        recs = [json.loads(l) for l in self.lines]
+        recs[3]["summary"] = "python app.py"
+        forged = self.rebuild(recs)
+        self.assertTrue(chain.verify_lines(forged)[0])
+        self.assertFalse(chain.check_anchors(forged, self.anchors)[0])
+
+    def test_agent_cannot_touch_anchors_or_guard(self):
+        self.assertEqual(d("Bash", command="echo {} >> anchors/anchors.jsonl"), "deny")
+        self.assertEqual(d("Bash", command="python guard/anchor.py"), "deny")
+        self.assertEqual(d("Bash", command="echo x > guard/guard.py"), "deny")
+        self.assertEqual(d("Bash", command="ls safeguard/x"), "pass")
+
+
 class HookProcessTests(unittest.TestCase):
     """Run guard.py exactly the way Claude Code does: JSON on stdin."""
 

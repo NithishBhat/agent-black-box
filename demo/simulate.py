@@ -11,6 +11,10 @@ import os
 import sys
 from datetime import datetime, timedelta, timezone
 
+# Fixed start time: the same input always produces the same log and hashes,
+# so the published checkpoint for web/sample-log.jsonl stays valid on reruns.
+START = datetime(2026, 12, 13, 19, 12, 0, tzinfo=timezone.utc)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "guard"))
 import guard  # noqa: E402
@@ -40,7 +44,7 @@ def main(argv):
     if os.path.exists(out):
         os.remove(out)
 
-    clock = [datetime.now(timezone.utc) - timedelta(minutes=5)]
+    clock = [START]
 
     def fake_now():
         return clock[0].strftime("%Y-%m-%dT%H:%M:%S.%f")[:-4] + "Z"

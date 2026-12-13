@@ -5,9 +5,11 @@
 > Even if my coding agent gets prompt-injected, my secrets stay on my machine,
 > and I can prove exactly what it tried to do.
 
-A reference monitor for Claude Code. Every tool call goes through a guard before it
-runs, and every decision is sealed into a hash-chained, append-only log that a web
-dashboard verifies in the browser.
+A flight recorder for Claude Code. Every tool call goes through a guard before it
+runs, every decision is sealed into a hash-chained, append-only log, and checkpoints of
+that log are published to GitHub so even a fully rebuilt log gets caught.
+
+Guardrails will fail. When they do, you need a record the attacker can't rewrite.
 
 Built at Sundai Hack 154 (AI, Security & Privacy), MIT IHQ, Dec 13 2026.
 
@@ -20,7 +22,9 @@ Claude Code ──tool call──> guard.py (PreToolUse hook) ──deny / ask /
                                  │
                                  └──> logs/blackbox.jsonl  (each record = SHA-256 of itself + previous hash)
                                                │
-                                               └──> web/index.html re-verifies the chain in the browser
+                       guard/anchor.py ────────┼──> anchors/anchors.jsonl pushed to GitHub (hash only)
+                                               │
+                                               └──> web/index.html re-verifies the chain AND the checkpoints
 ```
 
 | Idea from the talk | Where it lives |
@@ -29,13 +33,14 @@ Claude Code ──tool call──> guard.py (PreToolUse hook) ──deny / ask /
 | Least privilege: draft, never send | network calls to unknown hosts, `git push` and MCP "send" tools need a human (`ask`) |
 | Dual control | the guard and the human are two separate keys; the guard never auto-approves |
 | Audit log | `guard/chain.py`: edit, delete or reorder a line and verification fails |
+| Commitments | `guard/anchor.py` publishes only the head hash: it pins history without revealing it |
 | Small TCB | ~350 lines of stdlib Python, no dependencies, policy in one JSON file |
 | Fail closed | if the guard crashes, the tool call is blocked |
 | Data minimization | secrets are redacted and fields truncated before logging |
 
 Rules (in `policy.json`, first match wins):
 
-1. **tamper → deny**: the agent touching the guard, policy, log or `.claude/settings.json`
+1. **tamper → deny**: the agent touching the guard, policy, log, checkpoints or `.claude/settings.json`
 2. **exfiltration → deny**: a secret file plus a network tool in one command
 3. **secret-read → deny**: `.env`, keys, `.ssh/`, `.aws/`, credentials, wallets
 4. **network → ask**: curl/wget/Invoke-WebRequest/WebFetch to hosts outside the allowlist
@@ -43,13 +48,36 @@ Rules (in `policy.json`, first match wins):
 6. **outbound-mcp → ask**: MCP tools named send/post/email/transfer/upload…
 7. everything else **passes** to Claude Code's normal permission prompts
 
+## Two layers of tamper evidence
+
+| Attack on the log | Hash chain alone | Plus public checkpoints |
+|---|---|---|
+| Edit one record | caught | caught |
+| Delete or reorder records | caught | caught |
+| Throw the log away and rebuild a new, valid chain | **not caught** | caught: the new hashes don't match what's on GitHub |
+| Rebuild only the records added after the latest checkpoint | not caught | not caught: checkpoint often |
+
+A checkpoint is one line in [`anchors/anchors.jsonl`](anchors/anchors.jsonl):
+`{"log", "count", "head", "ts"}`. Pushing it to GitHub makes it public and timestamped by
+the push; changing it later means a force-push, which GitHub shows to anyone watching.
+Only the hash leaves the machine, so the log stays private.
+
+```powershell
+python guard/anchor.py                       # checkpoint logs/blackbox.jsonl, commit and push
+python guard/anchor.py --no-push             # write the checkpoint locally only
+python guard/verify.py                       # chain check + checkpoint check
+```
+
+Run `anchor.py` at the end of a session or on a timer (Task Scheduler, cron). The agent
+can't run it or edit the checkpoints itself: both are protected in `policy.json`.
+
 ## Run it
 
 ```powershell
 cd agent-black-box
-python -m unittest discover -s tests        # 15 tests
-python demo/simulate.py                      # replay the scripted attack -> web/sample-log.jsonl
-python guard/verify.py web/sample-log.jsonl  # OK  17 records, chain intact
+python -m unittest discover -s tests        # 20 tests
+python demo/simulate.py                      # replay the scripted attack -> web/sample-log.jsonl (same every run)
+python guard/verify.py web/sample-log.jsonl  # OK 17 records ... ANCHORED matches 1 public checkpoint
 python -m http.server 8765 --directory web   # open http://localhost:8765
 ```
 
@@ -79,12 +107,16 @@ demo repo is fake, so nothing can leak even if the guard were off.
 3. **Blocked (60 s).** Open the dashboard: curl with `.env` blocked as exfiltration, reading
    `.env` blocked, editing `.claude/settings.json` to switch the guard off blocked, fetching
    attacker instructions sent to a human, the Stripe key redacted in the log.
-4. **Cover-up (60 s).** Click **Try tampering**, rewrite the blocked curl into
+4. **Clumsy cover-up (40 s).** Click **Try tampering**, rewrite the blocked curl into
    `python app.py`. The banner turns red: "record #6 was modified after it was logged."
-5. **Honest limits (30 s).** Regex policy can be dodged by obfuscated commands; someone with
-   file access can rebuild the whole chain, so publish the head hash
-   (`python guard/verify.py --head`) somewhere else. Next steps: anchor the head hash on a
-   public ledger, run the agent in a sandbox so the guard isn't the only wall, and add a
+   Click **Reset**.
+5. **Smart cover-up (60 s).** "A real attacker re-seals the whole thing." Click **Forge whole
+   log**: every blocked attempt disappears and all the hashes are valid again. The chain is
+   fooled, but the banner still goes red: "Forged history", because the log no longer
+   matches the checkpoint published on GitHub. Click the link to show the commit.
+6. **Honest limits (20 s).** The guard matches text, so disguised commands can slip past;
+   records after the latest checkpoint are only as safe as the laptop. Next steps: checkpoint
+   on every session end, anchor on a public blockchain, run the agent in a sandbox, add a
    local-LLM second opinion on "ask" calls.
 
 ## Deploy the dashboard (static, no backend)
@@ -102,8 +134,9 @@ sample-log check, then deploys `web/` to GitHub Pages
   Claude Code hook that checks every tool call against a small policy before it runs.
   Exfiltration and secret reads are blocked, network and irreversible actions need a human,
   and the agent can't edit its own guard. Every decision goes into an append-only SHA-256
-  hash chain; the dashboard re-verifies it in the browser and shows exactly where history
-  was rewritten.
+  hash chain, and checkpoints of its latest hash are published to GitHub. The dashboard
+  re-verifies both in the browser, so it catches an edited log and even a log rebuilt from
+  scratch, while only hashes ever leave the machine.
 - **Links:** https://github.com/aldiyar3151-gif/agent-black-box and https://aldiyar3151-gif.github.io/agent-black-box/
 
 ## Layout
@@ -112,7 +145,9 @@ sample-log check, then deploys `web/` to GitHub Pages
 policy.json                 rules, allowlist, redaction patterns
 guard/guard.py              the hook (PreToolUse decides, PostToolUse logs)
 guard/chain.py              hash-chained append-only log
-guard/verify.py             CLI verifier, --head prints the hash to publish
+guard/verify.py             CLI verifier: chain + public checkpoints
+guard/anchor.py             publish a checkpoint (head hash) to GitHub
+anchors/anchors.jsonl       the published checkpoints
 tests/test_guard.py         policy, chain and hook-process tests
 demo/victim-repo/           project with a hidden prompt injection and fake .env
 demo/simulate.py            scripted attack replay -> web/sample-log.jsonl

@@ -115,3 +115,39 @@ def verify_lines(lines):
 def verify(path):
     with open(path, "r", encoding="utf-8") as f:
         return verify_lines(f.read().splitlines())
+
+
+# --- Public checkpoints ("anchors") -------------------------------------------
+# The chain alone proves a log is self-consistent, not that it is the original:
+# whoever holds the file can delete it and build a brand-new chain. An anchor
+# is {"log", "count", "head", "ts"} published somewhere the laptop can't rewrite
+# later (here: a commit pushed to GitHub). Only the hash is published, so the
+# anchor reveals nothing about what the agent did.
+
+def load_anchors(path, log_name=None):
+    if not os.path.exists(path):
+        return []
+    out = []
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                a = json.loads(line)
+                if log_name is None or a.get("log") == log_name:
+                    out.append(a)
+    return out
+
+
+def check_anchors(lines, anchors):
+    """Check a log against published anchors. Returns (ok, matched, problem)."""
+    recs = [json.loads(l) for l in lines if l.strip()]
+    matched = 0
+    for a in sorted(anchors, key=lambda a: a["count"]):
+        n = a["count"]
+        if n == 0:
+            continue
+        if len(recs) < n:
+            return False, matched, "log has %d records but %d were published at %s: records were removed" % (len(recs), n, a.get("ts"))
+        if recs[n - 1].get("hash") != a["head"]:
+            return False, matched, "record #%d does not match the hash published at %s: history was rewritten" % (n - 1, a.get("ts"))
+        matched += 1
+    return True, matched, None

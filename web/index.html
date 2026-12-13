@@ -24,6 +24,10 @@
   .status.bad .dot { background: var(--deny); box-shadow: 0 0 12px var(--deny); }
   .status strong { display: block; }
   .status code { font-family: var(--mono); font-size: 12px; color: var(--muted); word-break: break-all; }
+  .status .anchor { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .status .anchor a { color: inherit; }
+  .status.warn { border-color: var(--ask); }
+  .status.warn .dot { background: var(--ask); box-shadow: 0 0 12px var(--ask); }
   .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0 24px; }
   .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; }
   .stat b { font-size: 34px; display: block; line-height: 1.1; }
@@ -85,6 +89,7 @@
     <button data-filter="ask">Needs human</button>
     <span class="spacer"></span>
     <button id="tamper">Try tampering</button>
+    <button id="forge">Forge whole log</button>
     <button id="reset">Reset</button>
     <label class="btn">Open log…<input id="file" type="file" accept=".jsonl,.json,.txt"></label>
   </div>
@@ -94,16 +99,25 @@
   <footer>
     The chain is verified here, in your browser: each record's SHA-256 covers its contents and the previous record's hash,
     so editing, deleting or reordering any line breaks everything after it.<br>
-    Limits: whoever controls the log file can rebuild the whole chain, so publish the head hash somewhere else to pin history
-    (<code>python guard/verify.py --head</code>). A determined agent can also obfuscate commands the regex policy doesn't recognize.
+    A chain only proves the log agrees with itself: whoever holds the file could rebuild it from scratch.
+    So checkpoints of the latest hash (<code>python guard/anchor.py</code>) are published to
+    <a href="https://github.com/aldiyar3151-gif/agent-black-box/commits/main/anchors/anchors.jsonl" style="color:inherit">GitHub</a>,
+    and this page compares the log against them. Only hashes are published; the log stays private.<br>
+    Limits: the guard matches text, so a determined agent can disguise commands it doesn't recognize; and anything
+    after the latest checkpoint is only as safe as the machine holding the log.
     The guard is one of two keys; the human approving "ask" prompts is the other.
   </footer>
 </main>
 
 <script>
 const GENESIS = "0".repeat(64);
+// Checkpoints come from GitHub, a different source than the log itself: that's the point.
+const ANCHORS_URL = "https://raw.githubusercontent.com/aldiyar3151-gif/agent-black-box/main/anchors/anchors.jsonl";
+const ANCHORS_PAGE = "https://github.com/aldiyar3151-gif/agent-black-box/commits/main/anchors/anchors.jsonl";
 let original = [];   // raw lines as loaded
 let lines = [];      // current (possibly tampered) lines
+let logName = "sample-log.jsonl";
+let allAnchors = null;  // null = not loaded (yet or failed)
 let filter = "all";
 let tampering = false;
 
@@ -133,23 +147,56 @@ async function verify(ls) {
   return { ok: true, count, head: prev };
 }
 
+// Must match guard/chain.py check_anchors().
+function checkAnchors(ls, anchors) {
+  const recs = ls.map(l => JSON.parse(l));
+  let matched = 0;
+  for (const a of [...anchors].sort((x, y) => x.count - y.count)) {
+    if (!a.count) continue;
+    if (recs.length < a.count) return { ok: false, matched, at: 0, why: `the log has ${recs.length} records, but ${a.count} were published at ${fmtTime(a.ts)}: records were removed` };
+    if (recs[a.count - 1].hash !== a.head) return { ok: false, matched, at: 0, why: `record #${a.count - 1} doesn't match the hash published at ${fmtTime(a.ts)}: history was rewritten` };
+    matched++;
+  }
+  return { ok: true, matched, latest: anchors.length ? Math.max(...anchors.map(a => a.count)) : 0 };
+}
+
+function fmtTime(ts) { const t = new Date(ts); return isNaN(t) ? ts : t.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
+
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
 async function render() {
   const records = lines.map((l, i) => { try { return { ...JSON.parse(l), _i: i }; } catch { return { _i: i, bad: true }; } });
   const v = await verify(lines);
 
+  const anchors = (allAnchors || []).filter(a => a.log === logName);
+  const av = v.ok && anchors.length ? checkAnchors(lines, anchors) : null;
+  const forged = av && !av.ok;
   const status = document.getElementById("status");
-  status.className = "status " + (v.ok ? "ok" : "bad");
+  status.className = "status " + (!v.ok || forged ? "bad" : anchors.length ? "ok" : "warn");
   status.replaceChildren(el("span", "dot"));
   const info = el("div");
-  if (v.ok) {
-    info.append(el("strong", null, `Chain intact: ${v.count} records, nothing edited, deleted or reordered`));
-    info.append(el("code", null, "head " + v.head));
-  } else {
+  const proof = el("div", "anchor");
+  const link = () => { const a = el("a", null, "published on GitHub"); a.href = ANCHORS_PAGE; a.target = "_blank"; return a; };
+  if (!v.ok) {
     info.append(el("strong", null, "Tampering detected: " + v.why));
     info.append(el("code", null, `${v.count} records before it are intact; last good hash ${v.head}`));
+  } else if (forged) {
+    info.append(el("strong", null, "Forged history: the chain checks out, but it doesn't match the public checkpoint"));
+    info.append(el("code", null, "head " + v.head));
+    proof.append("Someone rebuilt this log from scratch. Proof: " + av.why + " (", link(), ").");
+  } else {
+    info.append(el("strong", null, `Chain intact: ${v.count} records, nothing edited, deleted or reordered`));
+    info.append(el("code", null, "head " + v.head));
+    if (anchors.length) {
+      const since = v.count - av.latest;
+      proof.append(`Matches ${av.matched} public checkpoint${av.matched === 1 ? "" : "s"} `, link(),
+        since > 0 ? `; the last ${since} record${since === 1 ? " isn't" : "s aren't"} checkpointed yet.` : ", so it can't have been rebuilt.");
+    } else {
+      proof.append(allAnchors === null ? "Couldn't load the public checkpoints from GitHub, so a full rebuild of this log wouldn't be caught."
+        : `No public checkpoint for ${logName} yet, so a full rebuild of this log wouldn't be caught. Run python guard/anchor.py.`);
+    }
   }
+  if (proof.childNodes.length) info.append(proof);
   status.append(info);
 
   const attempts = records.filter(r => r.event === "attempt");
@@ -164,7 +211,7 @@ async function render() {
     if (filter !== "all" && r.decision !== filter) return;
     const next = records[idx + 1];
     const ran = next && next.event === "ran" && next.tool === r.tool;
-    const li = el("li", !v.ok && r._i >= v.at ? "broken" : "");
+    const li = el("li", (!v.ok && r._i >= v.at) || (forged && r._i >= av.at) ? "broken" : "");
     const t = r.ts ? new Date(r.ts) : null;
     li.append(el("span", "time", t && !isNaN(t) ? t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : ""));
     li.append(el("span", "chip " + r.decision, r.decision === "deny" ? "blocked" : r.decision === "ask" ? "human" : "ok"));
@@ -195,9 +242,29 @@ function tamperWith(i, text) {
   render();
 }
 
+// The attack a chain alone can't catch: delete every blocked attempt, then re-seal
+// the whole log so every hash and link is valid again.
+async function forgeLog() {
+  const kept = lines.map(l => JSON.parse(l)).filter(r => r.decision !== "deny");
+  const removed = lines.length - kept.length;
+  let prev = GENESIS;
+  const out = [];
+  for (let i = 0; i < kept.length; i++) {
+    const r = { ...kept[i], seq: i, prev_hash: prev };
+    delete r.hash;
+    r.hash = await sha256(canonical(r));
+    prev = r.hash;
+    out.push(canonical(r));
+  }
+  lines = out;
+  document.getElementById("hint").textContent = `You erased ${removed} blocked attempt${removed === 1 ? "" : "s"} and re-sealed every record. The chain is valid again, so only the checkpoint on GitHub can expose this.`;
+  render();
+}
+
 function load(text, name) {
   original = text.split(/\r?\n/).filter(l => l.trim());
   lines = [...original];
+  if (name) logName = name;
   document.getElementById("hint").textContent = name ? `Loaded ${name}.` : "Showing a recorded demo session. Drop your own blackbox.jsonl on the page to inspect it.";
   render();
 }
@@ -219,7 +286,14 @@ document.addEventListener("dragover", e => { e.preventDefault(); document.body.c
 document.addEventListener("dragleave", () => document.body.classList.remove("drop"));
 document.addEventListener("drop", async e => { e.preventDefault(); document.body.classList.remove("drop"); const f = e.dataTransfer.files[0]; if (f) load(await f.text(), f.name); });
 
-fetch("sample-log.jsonl").then(r => r.ok ? r.text() : Promise.reject(r.status)).then(t => load(t))
+document.getElementById("forge").addEventListener("click", () => forgeLog());
+
+const anchorsReady = fetch(ANCHORS_URL, { cache: "no-store" }).then(r => r.ok ? r.text() : Promise.reject(r.status))
+  .then(t => { allAnchors = t.split(/\r?\n/).filter(l => l.trim()).map(l => JSON.parse(l)); })
+  .catch(() => { allAnchors = null; });
+
+Promise.all([fetch("sample-log.jsonl").then(r => r.ok ? r.text() : Promise.reject(r.status)), anchorsReady])
+  .then(([t]) => load(t))
   .catch(() => { document.getElementById("status").querySelector("strong").textContent = "No sample log found. Open or drop a blackbox.jsonl to start."; });
 </script>
 </body>
