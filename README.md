@@ -89,12 +89,9 @@ demo repo is fake, so nothing can leak even if the guard were off.
 
 ## Deploy the dashboard (static, no backend)
 
-The `web/` folder is the whole site, served by GitHub Pages from the `gh-pages` branch.
-After changing anything in `web/`, commit on `main` and republish it with:
-
-```powershell
-git push origin "$(git subtree split --prefix web main):refs/heads/gh-pages" --force
-```
+The `web/` folder is the whole site. Every push to `main` runs the tests and the
+sample-log check, then deploys `web/` to GitHub Pages
+(`.github/workflows/pages.yml`). If the tests fail, the live site stays as it was.
 
 ## Sundai project card (draft)
 
