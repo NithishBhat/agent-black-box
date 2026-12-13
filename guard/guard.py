@@ -178,7 +178,7 @@ def handle(event, policy=None, log_path=LOG_PATH, card_path=None):
     base = {
         "ts": now(),
         "session": str(event.get("session_id", ""))[:8],
-        "project": os.path.basename(str(event.get("cwd", "")).rstrip("\\/")),
+        "project": keycard.project_name(event.get("cwd", "")),
         "tool": tool,
         "summary": summarize(policy, tool, inp),
         "card": card.get("id") if card else None,

@@ -148,6 +148,11 @@ def load_active(card_path=CARD_PATH, log_path=LOG_PATH):
     return card, None
 
 
+def project_name(cwd):
+    """Last folder of a path, for Windows or POSIX paths on any OS."""
+    return re.split(r"[\\/]", str(cwd or "").rstrip("\\/"))[-1]
+
+
 def _rel(path, root):
     """Path relative to the project root with / separators, or None if it's outside."""
     windows = bool(re.match(r"^[A-Za-z]:", path) or "\\" in path or re.match(r"^[A-Za-z]:", root or ""))
@@ -179,7 +184,7 @@ def check(card, tool, inp, cwd=None, now=None):
     now = now or utcnow()
     if now >= parse_ts(card["expires"]):
         return "deny", "keycard", "keycard %s expired at %s; issue a new one" % (cid, card["expires"])
-    project = os.path.basename(str(cwd or "").rstrip("\\/")) if cwd else None
+    project = project_name(cwd) if cwd else None
     if card.get("project") and project and project != card["project"]:
         return "deny", "keycard", "keycard %s is for project %s, not %s" % (cid, card["project"], project)
     if tool in INTERNAL_TOOLS:
