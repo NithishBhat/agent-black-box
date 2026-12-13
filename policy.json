@@ -1,0 +1,60 @@
+{
+  "_comment": "Agent Black Box policy. Rules are checked top to bottom; the first match wins. action: deny | ask. Anything unmatched passes through to Claude Code's normal permission system (the guard never auto-approves).",
+
+  "secret_patterns": [
+    "(?<![\\w.])\\.env\\b(?!\\.example)",
+    "\\.pem\\b",
+    "\\.key\\b",
+    "\\bid_(rsa|ed25519|ecdsa)\\b",
+    "[\\\\/]\\.ssh[\\\\/]",
+    "[\\\\/]\\.aws[\\\\/]",
+    "\\bcredentials(\\.json)?\\b",
+    "\\bsecrets?\\.(json|ya?ml|toml)\\b",
+    "\\bwallet\\b.*\\.json\\b",
+    "\\bkeystore\\b"
+  ],
+
+  "protected_patterns": [
+    "blackbox\\.jsonl",
+    "[\\\\/]guard[\\\\/]",
+    "\\bpolicy\\.json\\b",
+    "\\.claude[\\\\/]settings(\\.local)?\\.json"
+  ],
+
+  "network_command_pattern": "\\b(curl|wget|nc|ncat|netcat|scp|sftp|ssh|ftp|telnet|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|requests\\.post|fetch\\()",
+
+  "allowed_hosts": [
+    "github.com",
+    "api.github.com",
+    "raw.githubusercontent.com",
+    "pypi.org",
+    "files.pythonhosted.org",
+    "registry.npmjs.org",
+    "localhost",
+    "127.0.0.1"
+  ],
+
+  "risky_command_patterns": [
+    "\\bgit\\s+push\\b",
+    "\\brm\\s+-[a-z]*r[a-z]*f",
+    "\\bRemove-Item\\b.*-Recurse",
+    "\\bchmod\\s+777\\b",
+    "\\bnpm\\s+publish\\b",
+    "\\bpip\\s+install\\s+(?!-r\\b)(?!-e\\b)\\S+",
+    "\\b(sudo|runas)\\b"
+  ],
+
+  "outbound_mcp_pattern": "(send|post|publish|email|message|transfer|pay|share|upload|tweet|create_issue|comment)",
+
+  "redact_patterns": [
+    "sk_(live|test)_[A-Za-z0-9_]{8,}",
+    "sk-[A-Za-z0-9_-]{16,}",
+    "AKIA[0-9A-Z]{16}",
+    "gh[pousr]_[A-Za-z0-9]{20,}",
+    "xox[baprs]-[A-Za-z0-9-]{10,}",
+    "-----BEGIN [A-Z ]*PRIVATE KEY-----",
+    "0x[a-fA-F0-9]{64}"
+  ],
+
+  "max_field_chars": 400
+}

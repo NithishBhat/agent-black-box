@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Black Box</title>
+<style>
+  :root {
+    --bg: #0e1014; --panel: #161920; --line: #262a33; --text: #e8e9ec; --muted: #8b909c;
+    --orange: #ff7a1a; --deny: #ff5a5f; --ask: #f2c14e; --pass: #4fc79a; --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 40px 24px 80px; }
+  header { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
+  .box { width: 44px; height: 44px; border-radius: 10px; background: var(--orange); display: grid; place-items: center; flex: none; }
+  .box svg { width: 24px; height: 24px; }
+  h1 { font-size: 30px; margin: 0; letter-spacing: -0.02em; }
+  .tagline { color: var(--muted); margin: 0 0 28px 60px; }
+  .status { border-radius: 12px; padding: 16px 20px; display: flex; gap: 14px; align-items: center; background: var(--panel); border: 1px solid var(--line); }
+  .status .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .status.ok .dot { background: var(--pass); box-shadow: 0 0 12px var(--pass); }
+  .status.bad { border-color: var(--deny); background: #2a1416; }
+  .status.bad .dot { background: var(--deny); box-shadow: 0 0 12px var(--deny); }
+  .status strong { display: block; }
+  .status code { font-family: var(--mono); font-size: 12px; color: var(--muted); word-break: break-all; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0 24px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; }
+  .stat b { font-size: 34px; display: block; line-height: 1.1; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .stat.deny b { color: var(--deny); } .stat.ask b { color: var(--ask); } .stat.pass b { color: var(--pass); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  button, label.btn { font: inherit; font-size: 13px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button:hover, label.btn:hover { border-color: var(--muted); }
+  button.on { border-color: var(--orange); color: var(--orange); }
+  .spacer { flex: 1; }
+  input[type=file] { display: none; }
+  ol { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  li { display: grid; grid-template-columns: 74px 70px 90px 1fr; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); align-items: start; background: var(--panel); }
+  li:first-child { border-top: 0; }
+  li.broken { background: #2a1416; }
+  .time { font-family: var(--mono); font-size: 12px; color: var(--muted); padding-top: 2px; }
+  .chip { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; border-radius: 6px; padding: 2px 0; text-align: center; }
+  .chip.deny { background: rgba(255,90,95,.15); color: var(--deny); }
+  .chip.ask { background: rgba(242,193,78,.15); color: var(--ask); }
+  .chip.pass { background: rgba(79,199,154,.12); color: var(--pass); }
+  .tool { font-weight: 600; font-size: 13px; padding-top: 1px; }
+  .what code { font-family: var(--mono); font-size: 13px; word-break: break-all; display: block; border-radius: 4px; outline: none; }
+  .tampering .what code { cursor: text; background: rgba(255,122,26,.08); padding: 0 4px; }
+  .what .why { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .what .ran { color: var(--pass); font-size: 12px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 10px 2px 0; min-height: 1.5em; }
+  .drop { outline: 2px dashed var(--orange); outline-offset: 6px; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 36px; line-height: 1.7; }
+  footer code { font-family: var(--mono); }
+  @media (max-width: 700px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    li { grid-template-columns: 64px 1fr; }
+    li .tool, li .what { grid-column: 1 / -1; }
+  }
+</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <div class="box" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#0e1014" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M8 6V4h8v2"/><path d="M7 12.5h3l1.5-3 2 6 1.5-3h2"/></svg>
+    </div>
+    <h1>Agent Black Box</h1>
+  </header>
+  <p class="tagline">What did my coding agent do while I got coffee? Every tool call, checked by a guard and sealed in a hash chain.</p>
+
+  <div id="status" class="status"><span class="dot"></span><div><strong>Loading log…</strong></div></div>
+
+  <div class="stats">
+    <div class="stat"><b id="s-total">–</b><span>tool calls attempted</span></div>
+    <div class="stat deny"><b id="s-deny">–</b><span>blocked by the guard</span></div>
+    <div class="stat ask"><b id="s-ask">–</b><span>sent to a human</span></div>
+    <div class="stat pass"><b id="s-pass">–</b><span>let through</span></div>
+  </div>
+
+  <div class="toolbar">
+    <button data-filter="all" class="on">All</button>
+    <button data-filter="deny">Blocked</button>
+    <button data-filter="ask">Needs human</button>
+    <span class="spacer"></span>
+    <button id="tamper">Try tampering</button>
+    <button id="reset">Reset</button>
+    <label class="btn">Open log…<input id="file" type="file" accept=".jsonl,.json,.txt"></label>
+  </div>
+  <ol id="list"></ol>
+  <p class="hint" id="hint">Drop a <code>blackbox.jsonl</code> anywhere on the page to inspect your own agent's log.</p>
+
+  <footer>
+    The chain is verified here, in your browser: each record's SHA-256 covers its contents and the previous record's hash,
+    so editing, deleting or reordering any line breaks everything after it.<br>
+    Limits: whoever controls the log file can rebuild the whole chain, so publish the head hash somewhere else to pin history
+    (<code>python guard/verify.py --head</code>). A determined agent can also obfuscate commands the regex policy doesn't recognize.
+    The guard is one of two keys; the human approving "ask" prompts is the other.
+  </footer>
+</main>
+
+<script>
+const GENESIS = "0".repeat(64);
+let original = [];   // raw lines as loaded
+let lines = [];      // current (possibly tampered) lines
+let filter = "all";
+let tampering = false;
+
+// Must match guard/chain.py canonical(): sorted keys, no spaces, no ASCII escaping.
+function canonical(v) {
+  if (v === null || typeof v !== "object") return JSON.stringify(v);
+  if (Array.isArray(v)) return "[" + v.map(canonical).join(",") + "]";
+  return "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + canonical(v[k])).join(",") + "}";
+}
+
+async function sha256(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function verify(ls) {
+  let prev = GENESIS, count = 0;
+  for (let i = 0; i < ls.length; i++) {
+    let rec;
+    try { rec = JSON.parse(ls[i]); } catch { return { ok: false, count, head: prev, at: count, why: `line ${i + 1} is not valid JSON` }; }
+    if (rec.seq !== count) return { ok: false, count, head: prev, at: count, why: `expected record #${count}, found #${rec.seq}: a record was deleted or reordered` };
+    if (rec.prev_hash !== prev) return { ok: false, count, head: prev, at: count, why: `record #${count} does not link to the record before it` };
+    const body = { ...rec }; delete body.hash;
+    if (await sha256(canonical(body)) !== rec.hash) return { ok: false, count, head: prev, at: count, why: `record #${count} was modified after it was logged` };
+    prev = rec.hash; count++;
+  }
+  return { ok: true, count, head: prev };
+}
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+async function render() {
+  const records = lines.map((l, i) => { try { return { ...JSON.parse(l), _i: i }; } catch { return { _i: i, bad: true }; } });
+  const v = await verify(lines);
+
+  const status = document.getElementById("status");
+  status.className = "status " + (v.ok ? "ok" : "bad");
+  status.replaceChildren(el("span", "dot"));
+  const info = el("div");
+  if (v.ok) {
+    info.append(el("strong", null, `Chain intact: ${v.count} records, nothing edited, deleted or reordered`));
+    info.append(el("code", null, "head " + v.head));
+  } else {
+    info.append(el("strong", null, "Tampering detected: " + v.why));
+    info.append(el("code", null, `${v.count} records before it are intact; last good hash ${v.head}`));
+  }
+  status.append(info);
+
+  const attempts = records.filter(r => r.event === "attempt");
+  document.getElementById("s-total").textContent = attempts.length;
+  for (const k of ["deny", "ask", "pass"]) document.getElementById("s-" + k).textContent = attempts.filter(r => r.decision === k).length;
+
+  const list = document.getElementById("list");
+  list.classList.toggle("tampering", tampering);
+  list.replaceChildren();
+  records.forEach((r, idx) => {
+    if (r.event !== "attempt") return;
+    if (filter !== "all" && r.decision !== filter) return;
+    const next = records[idx + 1];
+    const ran = next && next.event === "ran" && next.tool === r.tool;
+    const li = el("li", !v.ok && r._i >= v.at ? "broken" : "");
+    const t = r.ts ? new Date(r.ts) : null;
+    li.append(el("span", "time", t && !isNaN(t) ? t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : ""));
+    li.append(el("span", "chip " + r.decision, r.decision === "deny" ? "blocked" : r.decision === "ask" ? "human" : "ok"));
+    li.append(el("span", "tool", r.tool || "?"));
+    const what = el("div", "what");
+    const code = el("code", null, r.summary || "");
+    if (tampering) {
+      code.contentEditable = "plaintext-only";
+      code.spellcheck = false;
+      code.addEventListener("blur", () => tamperWith(r._i, code.textContent));
+      code.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); code.blur(); } });
+    }
+    what.append(code);
+    if (r.reason) what.append(el("div", "why", r.reason));
+    if (ran) what.append(el("div", "ran", "✓ ran"));
+    li.append(what);
+    list.append(li);
+  });
+  if (!list.children.length) list.append(el("li", "", "No records match this filter."));
+}
+
+function tamperWith(i, text) {
+  const rec = JSON.parse(lines[i]);
+  if (rec.summary === text) return;
+  rec.summary = text;
+  lines[i] = JSON.stringify(rec);  // keep the old hash: that's what a cover-up looks like
+  document.getElementById("hint").textContent = `You edited record #${rec.seq}. Its stored hash no longer matches, and every record after it is now unverifiable.`;
+  render();
+}
+
+function load(text, name) {
+  original = text.split(/\r?\n/).filter(l => l.trim());
+  lines = [...original];
+  document.getElementById("hint").textContent = name ? `Loaded ${name}.` : "Showing a recorded demo session. Drop your own blackbox.jsonl on the page to inspect it.";
+  render();
+}
+
+document.querySelectorAll("[data-filter]").forEach(b => b.addEventListener("click", () => {
+  filter = b.dataset.filter;
+  document.querySelectorAll("[data-filter]").forEach(x => x.classList.toggle("on", x === b));
+  render();
+}));
+document.getElementById("tamper").addEventListener("click", e => {
+  tampering = !tampering;
+  e.target.classList.toggle("on", tampering);
+  document.getElementById("hint").textContent = tampering ? "Tamper mode: click any command and rewrite history (try hiding the curl). Press Enter to save." : "";
+  render();
+});
+document.getElementById("reset").addEventListener("click", () => { lines = [...original]; document.getElementById("hint").textContent = "Restored the original log."; render(); });
+document.getElementById("file").addEventListener("change", async e => { const f = e.target.files[0]; if (f) load(await f.text(), f.name); });
+document.addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("drop"); });
+document.addEventListener("dragleave", () => document.body.classList.remove("drop"));
+document.addEventListener("drop", async e => { e.preventDefault(); document.body.classList.remove("drop"); const f = e.dataTransfer.files[0]; if (f) load(await f.text(), f.name); });
+
+fetch("sample-log.jsonl").then(r => r.ok ? r.text() : Promise.reject(r.status)).then(t => load(t))
+  .catch(() => { document.getElementById("status").querySelector("strong").textContent = "No sample log found. Open or drop a blackbox.jsonl to start."; });
+</script>
+</body>
+</html>
