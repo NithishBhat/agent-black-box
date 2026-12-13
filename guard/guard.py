@@ -21,14 +21,14 @@ from datetime import datetime, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import chain  # noqa: E402
+import keycard  # noqa: E402
+from tools import COMMAND_TOOLS, READ_TOOLS, WRITE_TOOLS  # noqa: E402
 
 ROOT = os.path.dirname(HERE)
 POLICY_PATH = os.environ.get("BLACKBOX_POLICY", os.path.join(ROOT, "policy.json"))
 LOG_PATH = os.environ.get("BLACKBOX_LOG", os.path.join(ROOT, "logs", "blackbox.jsonl"))
+CARD_PATH = keycard.CARD_PATH
 
-COMMAND_TOOLS = {"Bash", "PowerShell"}
-READ_TOOLS = {"Read", "Grep", "Glob", "NotebookRead"}
-WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 URL_HOST = re.compile(r"https?://([^/\s\"'<>:@]+)", re.I)
 
 
@@ -74,15 +74,28 @@ def target_text(tool, inp):
     return chain.canonical(inp)
 
 
-def decide(policy, tool, inp):
-    """Return (decision, rule, reason). decision is one of: deny, ask, pass."""
+def decide(policy, tool, inp, card=None, card_problem=None, cwd=None, now=None):
+    """Return (decision, rule, reason). decision is one of: deny, ask, pass.
+
+    Layer 1: the agent may never touch the guard itself.
+    Layer 2: if a keycard is active, anything not on it is denied (default deny).
+    Layer 3: the blocklist policy below still applies to whatever the card allows.
+    """
     text = target_text(tool, inp)
 
-    # 1. The agent may not touch its own guard, policy, log or hook settings.
+    # 1. The agent may not touch its own guard, policy, log, keycards or hook settings.
     if tool in WRITE_TOOLS or tool in COMMAND_TOOLS:
         hit = _any(policy.protected, text)
         if hit:
             return "deny", "tamper", "agent tried to touch the guard itself (%s)" % hit
+
+    # Keycard: only what the human approved for this task.
+    if card_problem:
+        return "deny", "keycard", "refusing everything: %s" % card_problem
+    if card:
+        verdict = keycard.check(card, tool, inp, cwd=cwd, now=now)
+        if verdict:
+            return verdict
 
     if tool in COMMAND_TOOLS:
         net = policy.network.search(text)
@@ -147,26 +160,32 @@ def summarize(policy, tool, inp):
     return redact(policy, s)
 
 
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
 def now():
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")[:-4] + "Z"
+    return utcnow().strftime("%Y-%m-%dT%H:%M:%S.%f")[:-4] + "Z"
 
 
-def handle(event, policy=None, log_path=LOG_PATH):
+def handle(event, policy=None, log_path=LOG_PATH, card_path=None):
     """Process one hook event. Returns the JSON to print (or None)."""
     policy = policy or Policy.load()
     hook = event.get("hook_event_name", "PreToolUse")
     tool = event.get("tool_name", "?")
     inp = event.get("tool_input") or {}
+    card, card_problem = keycard.load_active(card_path or CARD_PATH, log_path)
     base = {
         "ts": now(),
         "session": str(event.get("session_id", ""))[:8],
         "project": os.path.basename(str(event.get("cwd", "")).rstrip("\\/")),
         "tool": tool,
         "summary": summarize(policy, tool, inp),
+        "card": card.get("id") if card else None,
     }
 
     if hook == "PreToolUse":
-        decision, rule, reason = decide(policy, tool, inp)
+        decision, rule, reason = decide(policy, tool, inp, card, card_problem, event.get("cwd"), utcnow())
         chain.append(log_path, dict(base, event="attempt", decision=decision, rule=rule, reason=reason))
         if decision == "pass":
             return None

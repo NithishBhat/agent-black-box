@@ -17,6 +17,7 @@
   "protected_patterns": [
     "blackbox\\.jsonl",
     "anchors[\\\\/]",
+    "keycards[\\\\/]",
     "(^|[\\\\/\\s\"'])guard[\\\\/]",
     "\\bpolicy\\.json\\b",
     "\\.claude[\\\\/]settings(\\.local)?\\.json"

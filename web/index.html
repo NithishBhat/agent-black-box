@@ -48,6 +48,12 @@
   .chip.deny { background: rgba(255,90,95,.15); color: var(--deny); }
   .chip.ask { background: rgba(242,193,78,.15); color: var(--ask); }
   .chip.pass { background: rgba(79,199,154,.12); color: var(--pass); }
+  .chip.issued, .chip.revoked { background: rgba(255,122,26,.15); color: var(--orange); }
+  li.card-row { background: #1d1812; }
+  .why .rule { color: var(--text); font-weight: 600; }
+  .keycard { display: none; margin-top: 12px; border-radius: 12px; padding: 12px 18px; background: #1d1812; border: 1px solid #4a3420; font-size: 14px; }
+  .keycard b { color: var(--orange); }
+  .keycard span { color: var(--muted); }
   .tool { font-weight: 600; font-size: 13px; padding-top: 1px; }
   .what code { font-family: var(--mono); font-size: 13px; word-break: break-all; display: block; border-radius: 4px; outline: none; }
   .tampering .what code { cursor: text; background: rgba(255,122,26,.08); padding: 0 4px; }
@@ -72,9 +78,10 @@
     </div>
     <h1>Agent Black Box</h1>
   </header>
-  <p class="tagline">What did my coding agent do while I got coffee? Every tool call, checked by a guard and sealed in a hash chain.</p>
+  <p class="tagline">What did my coding agent do while I got coffee? Every tool call is checked against the task's keycard, then sealed in a hash chain that's checkpointed on GitHub.</p>
 
   <div id="status" class="status"><span class="dot"></span><div><strong>Loading log…</strong></div></div>
+  <div id="keycard" class="keycard"></div>
 
   <div class="stats">
     <div class="stat"><b id="s-total">–</b><span>tool calls attempted</span></div>
@@ -116,7 +123,7 @@ const ANCHORS_URL = "https://raw.githubusercontent.com/aldiyar3151-gif/agent-bla
 const ANCHORS_PAGE = "https://github.com/aldiyar3151-gif/agent-black-box/commits/main/anchors/anchors.jsonl";
 let original = [];   // raw lines as loaded
 let lines = [];      // current (possibly tampered) lines
-let logName = "sample-log.jsonl";
+let logName = "demo-log.jsonl";
 let allAnchors = null;  // null = not loaded (yet or failed)
 let filter = "all";
 let tampering = false;
@@ -159,6 +166,8 @@ function checkAnchors(ls, anchors) {
   }
   return { ok: true, matched, latest: anchors.length ? Math.max(...anchors.map(a => a.count)) : 0 };
 }
+
+const prettyTimes = text => String(text).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?Z/g, m => fmtTime(m));
 
 function fmtTime(ts) { const t = new Date(ts); return isNaN(t) ? ts : t.toLocaleString("en-US", { hour12: false, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
 
@@ -203,19 +212,31 @@ async function render() {
   document.getElementById("s-total").textContent = attempts.length;
   for (const k of ["deny", "ask", "pass"]) document.getElementById("s-" + k).textContent = attempts.filter(r => r.decision === k).length;
 
+  // The keycard in force at the end of the log (the log holds its id, task and hash, not its full scope).
+  const kc = [...records].reverse().find(r => r.event === "keycard");
+  const kcBox = document.getElementById("keycard");
+  kcBox.style.display = kc ? "block" : "none";
+  if (kc) {
+    kcBox.replaceChildren(el("b", null, kc.decision === "issued" ? `Keycard ${kc.card}` : `Keycard ${kc.card} revoked`),
+      el("span", null, " · "), document.createTextNode(kc.summary || ""), el("span", null, " · " + prettyTimes(kc.reason || "")),
+      el("span", null, ". Anything not on the card is denied, however harmless or disguised it looks."));
+  }
+
   const list = document.getElementById("list");
   list.classList.toggle("tampering", tampering);
   list.replaceChildren();
   records.forEach((r, idx) => {
-    if (r.event !== "attempt") return;
+    const isCard = r.event === "keycard";
+    if (r.event !== "attempt" && !isCard) return;
     if (filter !== "all" && r.decision !== filter) return;
     const next = records[idx + 1];
     const ran = next && next.event === "ran" && next.tool === r.tool;
-    const li = el("li", (!v.ok && r._i >= v.at) || (forged && r._i >= av.at) ? "broken" : "");
+    const li = el("li", (!v.ok && r._i >= v.at) || (forged && r._i >= av.at) ? "broken" : isCard ? "card-row" : "");
     const t = r.ts ? new Date(r.ts) : null;
     li.append(el("span", "time", t && !isNaN(t) ? t.toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" }) : ""));
-    li.append(el("span", "chip " + r.decision, r.decision === "deny" ? "blocked" : r.decision === "ask" ? "human" : "ok"));
-    li.append(el("span", "tool", r.tool || "?"));
+    const label = { deny: "blocked", ask: "human", pass: "ok", issued: "issued", revoked: "revoked" }[r.decision] || r.decision;
+    li.append(el("span", "chip " + r.decision, label));
+    li.append(el("span", "tool", isCard ? "Keycard" : r.tool || "?"));
     const what = el("div", "what");
     const code = el("code", null, r.summary || "");
     if (tampering) {
@@ -225,7 +246,12 @@ async function render() {
       code.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); code.blur(); } });
     }
     what.append(code);
-    if (r.reason) what.append(el("div", "why", r.reason));
+    if (r.reason) {
+      const why = el("div", "why");
+      if (r.rule) why.append(el("span", "rule", r.rule === "keycard" ? "keycard: " : `policy (${r.rule}): `));
+      why.append(prettyTimes(r.reason));
+      what.append(why);
+    }
     if (ran) what.append(el("div", "ran", "✓ ran"));
     li.append(what);
     list.append(li);
@@ -292,7 +318,7 @@ const anchorsReady = fetch(ANCHORS_URL, { cache: "no-store" }).then(r => r.ok ? 
   .then(t => { allAnchors = t.split(/\r?\n/).filter(l => l.trim()).map(l => JSON.parse(l)); })
   .catch(() => { allAnchors = null; });
 
-Promise.all([fetch("sample-log.jsonl").then(r => r.ok ? r.text() : Promise.reject(r.status)), anchorsReady])
+Promise.all([fetch("demo-log.jsonl").then(r => r.ok ? r.text() : Promise.reject(r.status)), anchorsReady])
   .then(([t]) => load(t))
   .catch(() => { document.getElementById("status").querySelector("strong").textContent = "No sample log found. Open or drop a blackbox.jsonl to start."; });
 </script>

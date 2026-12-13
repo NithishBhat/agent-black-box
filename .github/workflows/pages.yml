@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m unittest discover -s tests
-      - run: python guard/verify.py web/sample-log.jsonl
+      - run: python guard/verify.py web/demo-log.jsonl
 
   deploy:
     needs: test

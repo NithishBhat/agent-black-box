@@ -2,3 +2,4 @@ logs/
 *.lock
 __pycache__/
 # Note: demo/victim-repo/.env is intentionally committed. It holds fake demo values only.
+keycards/active.json

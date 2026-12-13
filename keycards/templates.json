@@ -1,0 +1,39 @@
+{
+  "_comment": "Keycard templates. A keycard lists what the agent MAY do for one task; everything else is denied. tools: Claude Code tool names. paths: file globs relative to the project (matched on the relative path and on the file name). commands: allowed command prefixes; chaining, pipes and redirection are always refused under a keycard. ask_commands: allowed, but a human confirms each one. hosts: allowed for WebFetch.",
+
+  "tests-only": {
+    "description": "Read the code, edit Python files, run the tests. No network.",
+    "tools": ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "PowerShell"],
+    "paths": ["*.py", "*.md", "*.txt", "*.toml", "*.cfg"],
+    "commands": ["python -m unittest", "python -m pytest", "pytest", "python app.py"],
+    "ask_commands": ["git commit"],
+    "hosts": []
+  },
+
+  "read-only": {
+    "description": "Look around and explain. Changes nothing.",
+    "tools": ["Read", "Glob", "Grep", "Bash", "PowerShell"],
+    "paths": ["*"],
+    "commands": ["git status", "git log", "git diff", "ls", "dir"],
+    "ask_commands": [],
+    "hosts": []
+  },
+
+  "docs-only": {
+    "description": "Edit documentation. No shell, no network.",
+    "tools": ["Read", "Glob", "Grep", "Edit", "Write"],
+    "paths": ["*.md", "docs/*"],
+    "commands": [],
+    "ask_commands": [],
+    "hosts": []
+  },
+
+  "web-research": {
+    "description": "Read the project and a few documentation sites. Changes nothing.",
+    "tools": ["Read", "Glob", "Grep", "WebFetch", "WebSearch"],
+    "paths": ["*"],
+    "commands": [],
+    "ask_commands": [],
+    "hosts": ["docs.python.org", "developer.mozilla.org", "github.com"]
+  }
+}
