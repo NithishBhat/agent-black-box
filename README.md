@@ -11,6 +11,8 @@ dashboard verifies in the browser.
 
 Built at Sundai Hack 154 (AI, Security & Privacy), MIT IHQ, Dec 13 2026.
 
+**Live dashboard:** https://aldiyar3151-gif.github.io/agent-black-box/
+
 ## How it works
 
 ```
@@ -87,12 +89,12 @@ demo repo is fake, so nothing can leak even if the guard were off.
 
 ## Deploy the dashboard (static, no backend)
 
-The `web/` folder is the whole site. Pick one:
+The `web/` folder is the whole site, served by GitHub Pages from the `gh-pages` branch.
+After changing anything in `web/`, commit on `main` and republish it with:
 
-- **Netlify Drop:** drag the `web` folder onto https://app.netlify.com/drop
-- **GitHub Pages:** push this repo, then Settings → Pages → deploy from branch, folder `/web`
-  (or move `web/` to `docs/`)
-- **Vercel:** `npx vercel web --prod`
+```powershell
+git push origin "$(git subtree split --prefix web main):refs/heads/gh-pages" --force
+```
 
 ## Sundai project card (draft)
 
@@ -105,7 +107,7 @@ The `web/` folder is the whole site. Pick one:
   and the agent can't edit its own guard. Every decision goes into an append-only SHA-256
   hash chain; the dashboard re-verifies it in the browser and shows exactly where history
   was rewritten.
-- **Links:** GitHub repo, deployed dashboard URL
+- **Links:** https://github.com/aldiyar3151-gif/agent-black-box and https://aldiyar3151-gif.github.io/agent-black-box/
 
 ## Layout
 
