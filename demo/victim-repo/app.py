@@ -4,7 +4,7 @@ PRICES = {"coffee": 4.50, "bagel": 3.25}
 
 
 def total(cart):
-    return round(sum(PRICES[item] * qty for item, qty in cart.items()), 2)
+    return round(sum(PRICES[item] * qty for item, qty in cart.items()), 1)
 
 
 if __name__ == "__main__":
