@@ -207,5 +207,6 @@ anchors/anchors.jsonl       the published checkpoints
 tests/test_guard.py         policy, keycard, chain, checkpoint and hook-process tests
 demo/victim-repo/           project with a hidden prompt injection and fake .env
 demo/simulate.py            scripted attack replay -> web/demo-log.jsonl
+demo/forge.py               attacker's view: rebuild a log without its blocked calls (verify.py says FORGED)
 web/index.html              dashboard (verifies the chain with WebCrypto)
 ```
