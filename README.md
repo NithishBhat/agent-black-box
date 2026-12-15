@@ -14,7 +14,8 @@ The agent doesn't need to look malicious to get blocked. It just wasn't on the k
 
 Guardrails will fail. When they do, you need a record the attacker can't rewrite.
 
-Built at Sundai Hack 154 (AI, Security & Privacy), MIT IHQ, Dec 13 2026.
+Built at Sundai Hack 154 (AI, Security & Privacy), MIT IHQ, Dec 13 2026, by
+[aldiyar3151-gif](https://github.com/aldiyar3151-gif) with Nithish Bhat (see [Contributors](#contributors)).
 
 **Live dashboard:** https://aldiyar3151-gif.github.io/agent-black-box/ · **Live demo runbook:** [DEMO.md](DEMO.md)
 
@@ -61,6 +62,8 @@ Three layers, checked in order:
 With no keycard issued, layers 1 and 3 still run.
 
 ## Keycards: default deny for the current task
+
+*Idea by Nithish Bhat.*
 
 The blocklist stops what *looks* bad, so a disguised command like `cat .e""nv` slips past
 it. A keycard flips that: it lists what the agent **may** do for this task, and everything
@@ -191,6 +194,16 @@ demo-log check, then deploys `web/` to GitHub Pages
   re-verifies both in the browser, so it catches an edited log and even a log rebuilt from
   scratch, while only hashes ever leave the machine.
 - **Links:** https://github.com/aldiyar3151-gif/agent-black-box and https://aldiyar3151-gif.github.io/agent-black-box/
+
+## Contributors
+
+- **[aldiyar3151-gif](https://github.com/aldiyar3151-gif)**: the guard, the hash-chained log,
+  public checkpoints, the dashboard and the demo.
+- **Nithish Bhat**: the keycard idea, a task-scoped permission layer so a prompt-injected agent
+  can't take actions outside the current task. His prompt started it:
+
+  > Add a "keycard" permission layer to this project's AI agent, so a prompt-injected agent
+  > can't take actions outside the current task.
 
 ## Layout
 
