@@ -17,6 +17,10 @@ Guardrails will fail. When they do, you need a record the attacker can't rewrite
 Built at Sundai Hack 154 (AI, Security & Privacy), MIT IHQ, Dec 13 2026, by
 [aldiyar3151-gif](https://github.com/aldiyar3151-gif) with [Nithish Bhat](https://github.com/NithishBhat) (see [Contributors](#contributors)).
 
+**Voted 3rd best project** in the pitch vote ([event page](https://www.sundai.club/events/boston/ai-security-privacy-hack-154?tab=projects)).
+
+![Sundai Hack 154 projects page showing Agent Black Box at #3](docs/sundai-hack-154.png)
+
 **Live dashboard:** https://aldiyar3151-gif.github.io/agent-black-box/ · **Live demo runbook:** [DEMO.md](DEMO.md)
 
 ## How it works
